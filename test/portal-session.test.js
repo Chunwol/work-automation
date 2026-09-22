@@ -163,6 +163,32 @@ test('a blocking portal screen after login is named, not reported as an expired 
     await client.close();
 });
 
+test('SSO auto-submit hands the token to DMIS before menu authentication', async () => {
+    const paths = [];
+    const client = new PortalHttpClient({ fetchImpl: async (url, init) => {
+        const { pathname } = new URL(url);
+        paths.push(`${init.method} ${pathname}`);
+        if (pathname === '/login_real.jsp') return new Response('<form id="loginFrm"><input name="user_id"><input name="user_password"></form>');
+        if (pathname === '/proc/Login.do') return new Response('', { status: 302, headers: { location: 'https://sso.dongyang.ac.kr/svc/tk/AuthFederate.do' } });
+        if (pathname === '/svc/tk/AuthFederate.do') return new Response('<form method="post" action="https://dmis.dongyang.ac.kr/exsignon/sso/sso_identify.jsp"><input type="hidden" name="RelayState" value="/"><input type="hidden" name="t" value="test-token"></form><script>document.forms[0].submit();</script>');
+        if (pathname === '/exsignon/sso/sso_identify.jsp') {
+            assert.equal(init.body, 'RelayState=%2F&t=test-token');
+            return new Response('', { status: 302, headers: { location: 'https://dmis.dongyang.ac.kr/' } });
+        }
+        if (pathname === '/') return new Response('<script>location.href="/exsignon/sso/sso_index.jsp"</script>');
+        if (pathname === '/exsignon/sso/sso_index.jsp') return new Response('ok');
+        const command = JSON.parse(init.body).param.strCommand[0];
+        const body = command === 'MenuAuth' ? { dmMain: { strParentKeyValue9: 'parent' } }
+            : command === 'Onload' ? { systemInfo: [{ PGUSER_MEMBER_NO: 'self', PGUSER_NM: 'Self' }] }
+                : { listSchoCd: [], listWorkDeptCd: [], systemInfo: [{ PGAUTH_UPD_POSB_YN: 'Y' }] };
+        return new Response(JSON.stringify(body));
+    } });
+    await client.login('id', 'password');
+    assert.ok(paths.indexOf('POST /exsignon/sso/sso_identify.jsp') < paths.indexOf('POST /sys.Main.do'));
+    assert.equal(client.identity.canUpdate, 'Y');
+    await client.close();
+});
+
 test('an expired session restarts a run that sent no write, but never one that already saved', async () => {
     for (const portalWrites of [0, undefined]) {
         const { pool, clients } = fixture();

@@ -3,6 +3,7 @@ const cheerio = require('cheerio');
 
 const LOGIN_URL = 'https://portal.dongyang.ac.kr/login_real.jsp?targetId=DMIS&RelayState=/';
 const DMIS_ORIGIN = 'https://dmis.dongyang.ac.kr';
+const SSO_ORIGIN = 'https://sso.dongyang.ac.kr';
 const ALLOWED_ORIGINS = new Set(['https://portal.dongyang.ac.kr', 'https://sso.dongyang.ac.kr', DMIS_ORIGIN]);
 
 function sessionExpired() {
@@ -152,9 +153,33 @@ class PortalHttpClient {
     async navigate(url, options) {
         let page = await this.request(url, options);
         for (let index = 0; index < 8; index += 1) {
-            // Only the DMIS landing page needs a scripted redirect. Other pages
-            // contain conditional logout handlers that must not be followed.
             const current = new URL(page.url);
+            if (current.origin === SSO_ORIGIN && current.pathname === '/svc/tk/AuthFederate.do') {
+                const $ = cheerio.load(page.text);
+                const form = $('form').filter((_, element) => {
+                    try {
+                        const action = new URL($(element).attr('action') || '', page.url);
+                        return action.origin === DMIS_ORIGIN && action.pathname === '/exsignon/sso/sso_identify.jsp';
+                    } catch { return false; }
+                }).first();
+                if (form.length && String(form.attr('method') || '').toUpperCase() === 'POST'
+                    && /\.submit\s*\(/.test($('script:not([src])').text())) {
+                    const fields = new URLSearchParams();
+                    for (const input of form.find('input[name]').toArray()) {
+                        if (String($(input).attr('type') || 'hidden').toLowerCase() !== 'hidden') {
+                            throw new Error('SSO 인증 폼의 필드 형식이 변경되었습니다.');
+                        }
+                        fields.append($(input).attr('name'), $(input).attr('value') || '');
+                    }
+                    if (!fields.has('t') || !fields.get('t')) throw new Error('SSO 인증 토큰이 없습니다.');
+                    page = await this.request(checkedUrl(form.attr('action'), page.url), {
+                        method: 'POST', body: fields.toString(), contentType: 'application/x-www-form-urlencoded', referer: page.url
+                    });
+                    continue;
+                }
+                return page;
+            }
+            // Other pages contain conditional logout handlers that must not be followed.
             if (current.origin !== DMIS_ORIGIN || current.pathname !== '/') return page;
             const next = nextHtmlLocation(page.text, page.url);
             if (!next || next === page.url) return page;
