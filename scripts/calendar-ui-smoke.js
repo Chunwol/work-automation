@@ -386,9 +386,11 @@ async function main() {
         await page.click('#next-month');
         await decLoaded;
         await page.waitForFunction(() => document.querySelector('#month-label').textContent === '2026. 12');
+        const decSaved = page.waitForResponse(r => r.url().endsWith('/api/schedules/2026/12') && r.request().method() === 'PUT');
         await page.click('#previous-month-button');
         await confirmModal(true, /일요일 4일\(6, 13, 20, 27일\)은 제외/);
-        await page.waitForFunction(() => !state.dirty);
+        assert.equal((await decSaved).status(), 200);
+        await page.waitForFunction(() => !state.dirty && Boolean(state.schedule?.updatedAt));
         const decSchedule = runtime.db.getSchedule(userId, 2026, 12);
         assert.deepEqual(Object.keys(decSchedule.specialDates), ['4']);
         assert.deepEqual(decSchedule.vacationDates, []);
