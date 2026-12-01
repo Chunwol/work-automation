@@ -1,10 +1,13 @@
 const { CookieJar } = require('tough-cookie');
 const cheerio = require('cheerio');
 
-const LOGIN_URL = 'https://portal.dongyang.ac.kr/login_real.jsp?targetId=DMIS&RelayState=/';
+const PORTAL_ORIGIN = 'https://portal.dongyang.ac.kr';
+const LOGIN_URL = `${PORTAL_ORIGIN}/login_real.jsp?targetId=DMIS&RelayState=/`;
+const PW_EXPIRE_PATH = '/eXPortal/dtis/pwExpirePage/ptlPg022.jsp';
+const PW_EXPIRE_NEXT_URL = `${PORTAL_ORIGIN}/dtis/process.PtlPg022.do?mode=next`;
 const DMIS_ORIGIN = 'https://dmis.dongyang.ac.kr';
 const SSO_ORIGIN = 'https://sso.dongyang.ac.kr';
-const ALLOWED_ORIGINS = new Set(['https://portal.dongyang.ac.kr', 'https://sso.dongyang.ac.kr', DMIS_ORIGIN]);
+const ALLOWED_ORIGINS = new Set([PORTAL_ORIGIN, SSO_ORIGIN, DMIS_ORIGIN]);
 
 function sessionExpired() {
     const error = new Error('포털 로그인 세션이 만료되었습니다.');
@@ -69,6 +72,28 @@ function requireArray(body, key, command) {
     return body[key];
 }
 
+function collectHiddenFormFields($, form, invalidFieldMessage) {
+    const fields = new URLSearchParams();
+    for (const input of form.find('input[name]').toArray()) {
+        if (String($(input).attr('type') || 'hidden').toLowerCase() !== 'hidden') {
+            throw new Error(invalidFieldMessage);
+        }
+        fields.append($(input).attr('name'), $(input).attr('value') || '');
+    }
+    return fields;
+}
+
+function findAutoSubmitForm($, baseUrl, predicate) {
+    if (!/\.submit\s*\(/.test($('script:not([src])').text())) return null;
+    const form = $('form').filter((_, element) => {
+        if (String($(element).attr('method') || '').toUpperCase() !== 'POST') return false;
+        try {
+            return predicate(new URL($(element).attr('action') || '', baseUrl));
+        } catch { return false; }
+    }).first();
+    return form.length ? form : null;
+}
+
 class PortalHttpClient {
     constructor({ fetchImpl = globalThis.fetch, onRequest = () => {}, requestGate, loginTimeoutMs = 60000 } = {}) {
         this.fetchImpl = fetchImpl;
@@ -114,6 +139,7 @@ class PortalHttpClient {
                             'Accept-Language': 'ko-KR,ko;q=0.9',
                             Accept: 'application/json, text/html;q=0.9, */*;q=0.8',
                             ...(options.referer ? { Referer: checkedUrl(options.referer) } : {}),
+                            ...(options.requestedWith ? { 'X-Requested-With': options.requestedWith } : {}),
                             ...(cookie ? { Cookie: cookie } : {}),
                             ...(contentType ? { 'Content-Type': contentType } : {}),
                             ...(method === 'POST' ? { Origin: new URL(current).origin } : {})
@@ -152,24 +178,86 @@ class PortalHttpClient {
 
     async navigate(url, options) {
         let page = await this.request(url, options);
-        for (let index = 0; index < 8; index += 1) {
+        let pwExpireSkipped = false;
+        let dmisHandoffAttempted = false;
+        for (let index = 0; index < 12; index += 1) {
             const current = new URL(page.url);
-            if (current.origin === SSO_ORIGIN && current.pathname === '/svc/tk/AuthFederate.do') {
+            if (current.origin === PORTAL_ORIGIN && (current.pathname === PW_EXPIRE_PATH || current.pathname === '/proc/Login.do') && !pwExpireSkipped) {
                 const $ = cheerio.load(page.text);
-                const form = $('form').filter((_, element) => {
-                    try {
-                        const action = new URL($(element).attr('action') || '', page.url);
-                        return action.origin === DMIS_ORIGIN && action.pathname === '/exsignon/sso/sso_identify.jsp';
-                    } catch { return false; }
-                }).first();
-                if (form.length && String(form.attr('method') || '').toUpperCase() === 'POST'
-                    && /\.submit\s*\(/.test($('script:not([src])').text())) {
+                const form = $('form[name="ptlPg022Form"], #ptlPg022Form').first();
+                const hasSkipButton = $('[href*="doPwChangeNext"], [onclick*="doPwChangeNext"]').length > 0;
+                if (form.length && hasSkipButton) {
+                    pwExpireSkipped = true;
                     const fields = new URLSearchParams();
                     for (const input of form.find('input[name]').toArray()) {
-                        if (String($(input).attr('type') || 'hidden').toLowerCase() !== 'hidden') {
-                            throw new Error('SSO 인증 폼의 필드 형식이 변경되었습니다.');
-                        }
                         fields.append($(input).attr('name'), $(input).attr('value') || '');
+                    }
+                    const skipped = await this.request(PW_EXPIRE_NEXT_URL, {
+                        method: 'POST',
+                        body: fields.toString(),
+                        contentType: 'application/x-www-form-urlencoded; charset=UTF-8',
+                        referer: page.url,
+                        requestedWith: 'XMLHttpRequest'
+                    });
+                    let data = null;
+                    try { data = JSON.parse(skipped.text); } catch { data = null; }
+                    if (data?.errorCode === 'success' && data?.returnUrl) {
+                        this.trace('pwExpire → 다음에 변경하기');
+                        page = await this.request(checkedUrl(data.returnUrl, page.url), { referer: page.url });
+                        continue;
+                    }
+                    this.trace('pwExpire → 다음에 변경하기 거절');
+                    return page;
+                }
+            }
+            if (current.origin === PORTAL_ORIGIN && current.pathname === '/proc/Login.do') {
+                const next = nextHtmlLocation(page.text, page.url);
+                if (next) {
+                    const nextUrl = new URL(next);
+                    if ((nextUrl.origin === PORTAL_ORIGIN && nextUrl.pathname === PW_EXPIRE_PATH)
+                        || nextUrl.origin === SSO_ORIGIN || nextUrl.origin === DMIS_ORIGIN) {
+                        page = await this.request(next, { referer: page.url });
+                        continue;
+                    }
+                }
+                const $ = cheerio.load(page.text);
+                const form = findAutoSubmitForm($, page.url, (action) => (
+                    (action.origin === PORTAL_ORIGIN && action.pathname === PW_EXPIRE_PATH)
+                    || (action.origin === SSO_ORIGIN && (action.pathname === '/svc/tk/AuthFederate.do' || action.pathname === '/svc/tk/Auth.do'))
+                ));
+                if (form) {
+                    const fields = collectHiddenFormFields($, form, '포털 이동 폼의 필드 형식이 변경되었습니다.');
+                    page = await this.request(checkedUrl(form.attr('action'), page.url), {
+                        method: 'POST', body: fields.toString(), contentType: 'application/x-www-form-urlencoded', referer: page.url
+                    });
+                    continue;
+                }
+            }
+            if (pwExpireSkipped && current.origin === PORTAL_ORIGIN && current.pathname !== PW_EXPIRE_PATH
+                && current.pathname !== '/login_real.jsp' && !/id=["']loginFrm["']|name=["']loginFrm["']/.test(page.text)) {
+                const next = nextHtmlLocation(page.text, page.url);
+                if (next) {
+                    const nextUrl = new URL(next);
+                    if (nextUrl.origin === SSO_ORIGIN || nextUrl.origin === DMIS_ORIGIN) {
+                        page = await this.request(next, { referer: page.url });
+                        continue;
+                    }
+                }
+                if (!dmisHandoffAttempted) {
+                    dmisHandoffAttempted = true;
+                    this.trace('pwExpire → DMIS 이동');
+                    page = await this.request(`${DMIS_ORIGIN}/`, { referer: page.url });
+                    continue;
+                }
+            }
+            if (current.origin === SSO_ORIGIN && (current.pathname === '/svc/tk/AuthFederate.do' || current.pathname === '/svc/tk/Auth.do')) {
+                const $ = cheerio.load(page.text);
+                const form = findAutoSubmitForm($, page.url, (action) => action.origin === DMIS_ORIGIN && action.pathname === '/exsignon/sso/sso_identify.jsp');
+                if (form) {
+                    const fields = collectHiddenFormFields($, form, 'SSO 인증 폼의 필드 형식이 변경되었습니다.');
+                    if (fields.get('status') === 'failure') {
+                        this.trace('SSO → failure');
+                        return page;
                     }
                     if (!fields.has('t') || !fields.get('t')) throw new Error('SSO 인증 토큰이 없습니다.');
                     page = await this.request(checkedUrl(form.attr('action'), page.url), {
@@ -203,12 +291,13 @@ class PortalHttpClient {
             throw new Error(`${command} 응답이 JSON이 아닙니다. 인증 또는 점검 상태를 확인해주세요.`);
         }
         if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(`${command} 응답 형식이 올바르지 않습니다.`);
-        if (/로그인.*(종료|필요)|세션.*(종료|만료)/.test(`${data.dmMain?.errMessage || ''} ${data.dmMain?.strMessage || ''}`)) {
+        if (/(?:로그인.*(?:종료|필요)|세션.*(?:종료|만료|없)|중복\s*로그인)/.test(`${data.dmMain?.errMessage || ''} ${data.dmMain?.strMessage || ''}`)) {
             this.trace(`${command} → 세션 오류 응답`);
             throw sessionExpired();
         }
         if (data.dmMain?.errMessage) {
-            this.trace(`${command} → 거절`);
+            const summary = String(data.dmMain.errMessage).replace(/\s+/g, ' ').replace(/\d{5,}/g, '***').trim().slice(0, 80);
+            this.trace(`${command} → 거절: ${summary}`);
             throw new Error(`${command} 요청을 포털이 거절했습니다. 로그인 세션 또는 입력 조건을 확인해주세요.`);
         }
         return data;

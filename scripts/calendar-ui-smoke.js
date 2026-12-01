@@ -55,6 +55,9 @@ async function main() {
     page.on('dialog', async dialog => { nativeDialogs.push(dialog.type()); await dialog.dismiss(); });
     let phase = 'initial checks';
     page.on('pageerror', error => errors.push(error.message));
+    page.on('console', msg => {
+        if (msg.type() === 'error' && /content security policy|csp/i.test(msg.text())) errors.push(msg.text());
+    });
     const workDay = day => `[data-day="${day}"].work-day`;
     const goToAugust = async () => {
         const now = new Date();
@@ -339,6 +342,56 @@ async function main() {
         await page.setViewport({ width: 1440, height: 1100 });
         await page.evaluate(() => window.scrollTo(0, 0));
         await page.screenshot({ path: path.join(artifacts, 'schedule-copy-desktop.png'), fullPage: true });
+        phase = 'sunday run-dialog warning';
+        await page.click('#run-button');
+        await page.waitForSelector('#run-dialog[open]');
+        assert.match(await page.$eval('#run-summary .run-sunday-warning', el => el.textContent), /2일.*일요일/);
+        await page.click('#run-dialog button[value="cancel"]');
+        await page.waitForSelector('#run-dialog:not([open])');
+        phase = 'bulk-clear partial recurring without exclusions';
+        await page.click('#bulk-clear-button');
+        await page.waitForSelector('#bulk-clear-dialog[open]');
+        await page.$eval('#bulk-clear-from', el => { el.value = '1'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+        await page.$eval('#bulk-clear-to', el => { el.value = '15'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+        await page.click('#bulk-clear-submit');
+        await confirmModal(true, /제외일로 묶이지 않고/);
+        await page.waitForSelector('#bulk-clear-dialog:not([open])');
+        assert.equal(await page.$$eval('.excluded-day:not(.holiday-day)', els => els.length), 0);
+        assert.deepEqual(await page.evaluate(() => state.schedule.vacationDates), []);
+        assert.ok(await page.$(workDay(24)));
+        assert.ok(await page.$(workDay(31)));
+        await page.click('[data-day="3"]');
+        await page.waitForSelector('#day-dialog[open]');
+        assert.equal(await page.$eval('#day-excluded', el => el.checked), false);
+        await page.click('#day-dialog button[value="cancel"]');
+        await page.waitForSelector('#day-dialog:not([open])');
+        phase = 'copy previous month excludes unintended sundays';
+        for (let i = 0; i < 3; i++) {
+            const res = page.waitForResponse(r => r.url().includes('/api/schedules/') && r.request().method() === 'GET');
+            await page.click('#next-month');
+            await res;
+        }
+        await page.waitForFunction(() => document.querySelector('#month-label').textContent === '2026. 11');
+        for (const day of [4, 6, 13, 20, 27]) {
+            await page.click(`[data-day="${day}"]`);
+            await page.waitForSelector('#day-dialog[open]');
+            await page.$eval('#day-start', el => { el.value = '09:00'; });
+            await page.$eval('#day-end', el => { el.value = '13:00'; });
+            await applyDay();
+        }
+        const novSaved = page.waitForResponse(r => r.url().endsWith('/api/schedules/2026/11') && r.request().method() === 'PUT');
+        await page.click('#save-schedule-button');
+        assert.equal((await novSaved).status(), 200);
+        const decLoaded = page.waitForResponse(r => r.url().endsWith('/api/schedules/2026/12') && r.request().method() === 'GET');
+        await page.click('#next-month');
+        await decLoaded;
+        await page.waitForFunction(() => document.querySelector('#month-label').textContent === '2026. 12');
+        await page.click('#previous-month-button');
+        await confirmModal(true, /일요일 4일\(6, 13, 20, 27일\)은 제외/);
+        await page.waitForFunction(() => !state.dirty);
+        const decSchedule = runtime.db.getSchedule(userId, 2026, 12);
+        assert.deepEqual(Object.keys(decSchedule.specialDates), ['4']);
+        assert.deepEqual(decSchedule.vacationDates, []);
         assert.deepEqual(mutations, ['update', 'delete']);
         assert.deepEqual(errors, []);
         assert.deepEqual(nativeDialogs, []);

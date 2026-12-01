@@ -584,6 +584,9 @@ body:has(dialog[open]) { overflow: hidden; }
 .run-summary span { display: block; color: #7e898e; font-size: .67rem; }
 .run-summary strong { display: block; margin-top: 5px; font-size: 1.35rem; font-variant-numeric: tabular-nums; }
 .run-summary .run-assignment strong { font-family: var(--sans); font-size: .8rem; line-height: 1.4; }
+.run-summary .run-sunday-warning { grid-column: 1 / -1; border-color: rgba(196,72,77,.35); background: #fff4f2; }
+.run-summary .run-sunday-warning span { color: var(--red); font-weight: 700; }
+.run-summary .run-sunday-warning strong { color: var(--red); font-family: var(--sans); font-size: .85rem; line-height: 1.4; }
 .confirm-warning { display: block; color: #784833; background: var(--warning-soft); }
 .confirm-warning strong { font-size: .84rem; }
 .confirm-warning p { margin: 4px 0 0; font-size: .72rem; }

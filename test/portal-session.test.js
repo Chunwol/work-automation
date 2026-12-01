@@ -189,6 +189,91 @@ test('SSO auto-submit hands the token to DMIS before menu authentication', async
     await client.close();
 });
 
+test('password expiry reminder page with official postpone button skips to DMIS SSO', async () => {
+    const paths = [];
+    let skipBody = null;
+    const client = new PortalHttpClient({ fetchImpl: async (url, init) => {
+        const parsed = new URL(url);
+        paths.push(`${init.method} ${parsed.pathname}`);
+        if (parsed.pathname === '/login_real.jsp') return new Response('<form id="loginFrm"><input name="user_id"><input name="user_password"></form>');
+        if (parsed.pathname === '/proc/Login.do') return new Response('<script>location.href="/eXPortal/dtis/pwExpirePage/ptlPg022.jsp";</script>');
+        if (parsed.pathname === '/eXPortal/dtis/pwExpirePage/ptlPg022.jsp') {
+            return new Response('<html><body><form id="ptlPg022Form" name="ptlPg022Form"><input type="password" name="pw" value=""><input type="password" name="pwNew" value=""><input type="password" name="pwNew2" value=""></form><a href="javascript:doPwChangeNext();" class="btn_cancel2">다음에 변경하기</a></body></html>');
+        }
+        if (parsed.pathname === '/dtis/process.PtlPg022.do') {
+            assert.equal(parsed.searchParams.get('mode'), 'next');
+            assert.equal(init.headers['X-Requested-With'], 'XMLHttpRequest');
+            skipBody = init.body;
+            return new Response(JSON.stringify({ errorCode: 'success', returnUrl: '/main.jsp' }));
+        }
+        if (parsed.pathname === '/main.jsp') return new Response('<html><body>portal home</body></html>');
+        if (parsed.origin === 'https://dmis.dongyang.ac.kr' && parsed.pathname === '/') {
+            return new Response('<script>document.location = "/exsignon/sso/sso_index.jsp?RelayState=/sys.logintmtsso.doj";</script>');
+        }
+        if (parsed.pathname === '/exsignon/sso/sso_index.jsp') {
+            return new Response('', { status: 302, headers: { location: 'https://sso.dongyang.ac.kr/svc/tk/Auth.do?id=DMIS' } });
+        }
+        if (parsed.pathname === '/svc/tk/Auth.do') {
+            return new Response('<form method="post" action="https://dmis.dongyang.ac.kr/exsignon/sso/sso_identify.jsp"><input type="hidden" name="RelayState" value="/"><input type="hidden" name="t" value="after-skip-token"></form><script>document.forms[0].submit();</script>');
+        }
+        if (parsed.pathname === '/exsignon/sso/sso_identify.jsp') {
+            assert.equal(init.body, 'RelayState=%2F&t=after-skip-token');
+            return new Response('', { status: 302, headers: { location: 'https://dmis.dongyang.ac.kr/sys.logintmtsso.doj' } });
+        }
+        if (parsed.pathname === '/sys.logintmtsso.doj') return new Response('<html>ok</html>');
+        const command = JSON.parse(init.body).param.strCommand[0];
+        const body = command === 'MenuAuth' ? { dmMain: { strParentKeyValue9: 'parent' } }
+            : command === 'Onload' ? { systemInfo: [{ PGUSER_MEMBER_NO: 'self', PGUSER_NM: 'Self' }] }
+                : { listSchoCd: [], listWorkDeptCd: [], systemInfo: [{ PGAUTH_UPD_POSB_YN: 'Y' }] };
+        return new Response(JSON.stringify(body));
+    } });
+    await client.login('id', 'password');
+    assert.equal(skipBody, 'pw=&pwNew=&pwNew2=');
+    assert.ok(paths.includes('POST /dtis/process.PtlPg022.do'));
+    assert.ok(paths.indexOf('POST /dtis/process.PtlPg022.do') < paths.indexOf('POST /exsignon/sso/sso_identify.jsp'));
+    assert.ok(paths.indexOf('POST /exsignon/sso/sso_identify.jsp') < paths.indexOf('POST /sys.Main.do'));
+    assert.equal(client.identity.canUpdate, 'Y');
+    await client.close();
+});
+
+test('password expiry page without postpone button remains blocked as PORTAL_LOGIN_BLOCKED', async () => {
+    const client = new PortalHttpClient({ fetchImpl: async (url) => {
+        const { pathname } = new URL(url);
+        if (pathname === '/login_real.jsp') return new Response('<form id="loginFrm"><input name="user_id"><input name="user_password"></form>');
+        if (pathname === '/proc/Login.do') return new Response('', { status: 302, headers: { location: 'https://portal.dongyang.ac.kr/eXPortal/dtis/pwExpirePage/ptlPg022.jsp' } });
+        if (pathname === '/eXPortal/dtis/pwExpirePage/ptlPg022.jsp') {
+            return new Response('<html><body>비밀번호 변경 안내<form name="ptlPg022Form"><input type="password" name="pw"></form></body></html>');
+        }
+        return new Response(JSON.stringify({ dmMain: { errMessage: '로그인 세션이 종료되었습니다.' } }));
+    } });
+    await assert.rejects(client.login('id', 'right-password'), error => error.code === 'PORTAL_LOGIN_BLOCKED'
+        && /비밀번호 변경을 요구/.test(error.message));
+    await client.close();
+});
+
+test('SSO Auth.do failure response does not fail with missing token error and rejected commands log sanitized reason', async () => {
+    const client = new PortalHttpClient({ fetchImpl: async (url) => {
+        const { pathname } = new URL(url);
+        if (pathname === '/login_real.jsp') return new Response('<form id="loginFrm"><input name="user_id"><input name="user_password"></form>');
+        if (pathname === '/proc/Login.do') return new Response('', { status: 302, headers: { location: 'https://sso.dongyang.ac.kr/svc/tk/Auth.do' } });
+        if (pathname === '/svc/tk/Auth.do') {
+            return new Response('<form id="redirectPostForm" action="https://dmis.dongyang.ac.kr/exsignon/sso/sso_identify.jsp" method="post"><input type="hidden" name="failureCause" value="unauthorized"><input type="hidden" name="status" value="failure"></form><script>document.getElementById("redirectPostForm").submit();</script>');
+        }
+        return new Response(JSON.stringify({ dmMain: { errMessage: '로그인 세션이 종료되었습니다.' } }));
+    } });
+    await assert.rejects(client.login('id', 'wrong-password'), error => error.code === 'PORTAL_LOGIN_FAILED'
+        && error.portalSteps.includes('SSO → failure'));
+    await client.close();
+
+    const rejected = new PortalHttpClient({ fetchImpl: async () => new Response(JSON.stringify({ dmMain: { errMessage: '권한이 없습니다 202612345' } })) });
+    await assert.rejects(rejected.json('/sys.Main.do', { param: { strCommand: ['MenuAuth'] } }, 'MenuAuth'), error => {
+        assert.match(error.message, /MenuAuth 요청을 포털이 거절/);
+        return true;
+    });
+    assert.equal(rejected.steps.at(-1), 'MenuAuth → 거절: 권한이 없습니다 ***');
+    await rejected.close();
+});
+
 test('an expired session restarts a run that sent no write, but never one that already saved', async () => {
     for (const portalWrites of [0, undefined]) {
         const { pool, clients } = fixture();

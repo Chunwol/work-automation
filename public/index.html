@@ -311,7 +311,7 @@
                     <li>자동입력은 현재 월에 선택한 장학 유형·근무지로 진행합니다. 날짜별로 서로 다른 배정을 자동 분리하는 기능은 아직 지원하지 않습니다.</li>
                     <li>예정된 근무도 미리 등록할 수 있습니다. 승인기간, 공휴일, 근로시간 한도를 검사하고 저장 결과를 다시 확인합니다.</li>
                     <li>어느 배정이든 해당 날짜에 일지가 있으면 그날은 전체를 건너뜁니다. 빈 날짜의 여러 근무 구간은 모두 입력합니다. 기존 일지를 고칠 때는 날짜 상세의 수정 기능을 사용하세요.</li>
-                    <li><strong>이전 달 가져오기</strong>는 이전 달 예정 일정을 같은 일자로 복사해 현재 월의 입력 대기로 저장합니다. 현재 월 예정 일정은 교체하지만 요일 반복 규칙·배정·내용은 유지합니다. 없는 날짜는 제외하고 공휴일은 현재 월 기준이며, 이 버튼 자체는 포털에 전송하지 않습니다.</li>
+                    <li><strong>이전 달 가져오기</strong>는 이전 달 예정 일정을 같은 일자로 복사해 현재 월의 입력 대기로 저장합니다. 현재 월 예정 일정은 교체하지만 요일 반복 규칙·배정·내용은 유지합니다. 이전 달에 일요일 근무가 없으면 이번 달 일요일은 자동으로 제외하고, 없는 날짜와 이번 달 공휴일도 제외합니다. 이 버튼 자체는 포털에 전송하지 않습니다.</li>
                     <li>학교 응답이 불확실하면 무작정 다시 저장하지 않습니다. 기록을 조회해 결과부터 확인하세요.</li>
                     <li>학생 본인에게 허용된 조회·등록·수정·삭제를 지원합니다. 직원용 승인 처리나 다른 학생의 일지 관리는 지원하지 않습니다.</li>
                 </ul>
@@ -378,7 +378,7 @@
     <dialog id="bulk-clear-dialog" class="modal small-modal">
         <form id="bulk-clear-form" method="dialog">
             <div class="modal-header"><div><p class="panel-kicker">CLEAR RANGE</p><h2>여러 날 예정 일정 삭제</h2></div><button class="modal-close" value="cancel" aria-label="닫기">×</button></div>
-            <p class="muted recover-intro">시작일부터 종료일까지 예정 일정(수동·요일 반복)을 한 번에 지웁니다. 포털에 등록된 기록은 지우지 않습니다.</p>
+            <p class="muted recover-intro">시작일부터 종료일까지 예정 일정(수동·요일 반복)과 제외일 표시를 한 번에 지웁니다. 포털에 등록된 기록은 지우지 않습니다.</p>
             <div class="bulk-clear-range">
                 <label class="field"><span>시작일</span><input id="bulk-clear-from" type="number" min="1" max="31" inputmode="numeric" required></label>
                 <span class="bulk-clear-dash">~</span>

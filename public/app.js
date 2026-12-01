@@ -939,23 +939,33 @@ async function copyPreviousMonth() {
         const logs = data.preview.logs;
         if (!logs.length) return toast('이전 달에 복사할 예정 일정이 없습니다.', 'error');
         const lastDay = daysInMonth(state.year, state.month);
+        const prevWorkedSunday = logs.some(log => new Date(previous.getFullYear(), previous.getMonth(), log.day).getDay() === 0);
+        const skippedSundays = new Set();
         const specialDates = {};
         for (const log of logs) {
             if (log.day > lastDay) continue;
+            if (!prevWorkedSunday && new Date(state.year, state.month - 1, log.day).getDay() === 0) {
+                skippedSundays.add(log.day);
+                continue;
+            }
             (specialDates[log.day] ||= []).push({ start: log.start, end: log.end });
         }
         const copiedDays = Object.keys(specialDates).length;
         if (!copiedDays) return toast('현재 월에 복사할 수 있는 날짜가 없습니다.', 'error');
         const missingDays = new Set(logs.filter(log => log.day > lastDay).map(log => log.day)).size;
+        const skippedSundayList = [...skippedSundays].sort((a, b) => a - b);
         if (!await confirmAction({ title: '이전 달 일정을 가져올까요?',
             message: `${previous.getMonth() + 1}월 일정 ${copiedDays}일을 ${state.month}월의 같은 일자로 복사합니다.`,
             details: ['현재 월의 예정 일정을 교체하고 앱에 입력 대기로 저장합니다. 실제 포털 일지는 변경하지 않습니다.',
                 '요일 반복 규칙·현재 근로 배정·근무내용은 유지합니다. 공휴일은 이번 달 기준으로 제외합니다.',
+                ...(skippedSundayList.length ? [`이전 달에 일요일 근무가 없어 이번 달 일요일 ${skippedSundayList.length}일(${skippedSundayList.join(', ')}일)은 제외합니다.`] : []),
                 ...(missingDays ? [`이번 달에 없는 날짜 ${missingDays}일은 제외합니다.`] : []),
                 '포털 등록은 자동 입력 실행 또는 설정한 매월 예약 시에만 진행합니다.'], confirmLabel: '입력 대기로 저장' })) return;
         if (!verifyScheduleRevision(revision)) return;
         state.schedule.specialDates = specialDates;
-        state.schedule.vacationDates = Array.from({ length: lastDay }, (_, index) => index + 1).filter(day => !specialDates[day]);
+        const recurringWeekdays = new Set((state.schedule.regularRules || []).map(rule => rule.day));
+        state.schedule.vacationDates = Array.from({ length: lastDay }, (_, index) => index + 1)
+            .filter(day => !specialDates[day] && recurringWeekdays.has(new Date(state.year, state.month - 1, day).getDay()));
         state.schedule.holidayWorkDates = [];
         setDirty(true);
         renderCalendar();
@@ -1098,23 +1108,33 @@ function bulkClearRange() {
     const lastDay = daysInMonth(state.year, state.month);
     const from = parseInt($('#bulk-clear-from').value, 10);
     const to = parseInt($('#bulk-clear-to').value, 10);
-    if (!Number.isInteger(from) || !Number.isInteger(to)) return { lo: 0, hi: 0, days: [] };
+    if (!Number.isInteger(from) || !Number.isInteger(to)) return { lo: 0, hi: 0, days: [], excludedDays: [], totalDays: [] };
     const lo = Math.max(1, Math.min(lastDay, Math.min(from, to)));
     const hi = Math.max(1, Math.min(lastDay, Math.max(from, to)));
+    const vacationSet = new Set(state.schedule?.vacationDates || []);
     const days = [];
+    const excludedDays = [];
     for (let day = lo; day <= hi; day += 1) {
         const entry = getEffectiveDay(day);
         if (entry?.value && !entry.excluded) days.push(day);
+        if (vacationSet.has(day)) excludedDays.push(day);
     }
-    return { lo, hi, days };
+    const totalDays = [...new Set([...days, ...excludedDays])].sort((a, b) => a - b);
+    return { lo, hi, days, excludedDays, totalDays };
 }
 
 function updateBulkClearInfo() {
-    const { days } = bulkClearRange();
-    $('#bulk-clear-info').textContent = days.length
-        ? `이 범위에 예정 일정이 있는 ${days.length}일을 지웁니다.`
-        : '이 범위에 지울 예정 일정이 없습니다.';
-    $('#bulk-clear-submit').disabled = days.length === 0;
+    const { days, excludedDays, totalDays } = bulkClearRange();
+    if (days.length && excludedDays.length) {
+        $('#bulk-clear-info').textContent = `이 범위에 예정 일정 ${days.length}일과 제외일 ${excludedDays.length}일을 지웁니다.`;
+    } else if (days.length) {
+        $('#bulk-clear-info').textContent = `이 범위에 예정 일정이 있는 ${days.length}일을 지웁니다.`;
+    } else if (excludedDays.length) {
+        $('#bulk-clear-info').textContent = `이 범위에 제외 처리된 ${excludedDays.length}일을 해제합니다.`;
+    } else {
+        $('#bulk-clear-info').textContent = '이 범위에 지울 예정 일정이 없습니다.';
+    }
+    $('#bulk-clear-submit').disabled = totalDays.length === 0;
 }
 
 function openBulkClearDialog() {
@@ -1130,29 +1150,56 @@ function openBulkClearDialog() {
 async function handleBulkClear(event) {
     event.preventDefault();
     if (event.submitter?.value === 'cancel') return $('#bulk-clear-dialog').close();
-    const { lo, hi, days } = bulkClearRange();
-    if (!days.length) { showError($('#bulk-clear-error'), '선택한 범위에 지울 예정 일정이 없습니다.'); return; }
+    const { lo, hi, days, excludedDays, totalDays } = bulkClearRange();
+    if (!totalDays.length) { showError($('#bulk-clear-error'), '선택한 범위에 지울 예정 일정이 없습니다.'); return; }
+    const lastDay = daysInMonth(state.year, state.month);
+    const recurringWeekdays = new Set((state.schedule.regularRules || []).map(rule => rule.day));
+    const clearedWeekdays = new Set(totalDays
+        .map(day => new Date(state.year, state.month - 1, day).getDay())
+        .filter(weekday => recurringWeekdays.has(weekday)));
+    let preservedOutsideCount = 0;
+    if (clearedWeekdays.size) {
+        for (let day = 1; day <= lastDay; day += 1) {
+            if (day >= lo && day <= hi) continue;
+            if (!clearedWeekdays.has(new Date(state.year, state.month - 1, day).getDay())) continue;
+            const entry = getEffectiveDay(day);
+            if (entry && !entry.excluded && !entry.specific && entry.recurring.length) preservedOutsideCount += 1;
+        }
+    }
+    const summaryParts = [];
+    if (days.length) summaryParts.push(`예정 일정 ${days.length}일`);
+    if (excludedDays.length) summaryParts.push(`제외일 ${excludedDays.length}일`);
     const revision = scheduleRevision();
     if (!await confirmAction({
         title: '여러 날 예정 일정 삭제',
         message: `${state.year}년 ${state.month}월 ${lo}일 ~ ${hi}일`,
-        details: [`예정 일정이 있는 ${days.length}일을 지웁니다 (${days.join(', ')}일).`,
-            '요일 반복이 걸린 날은 그날만 제외합니다. 포털에 등록된 기록은 삭제하지 않습니다.'],
-        confirmLabel: `${days.length}일 삭제`, destructive: true })) return;
+        details: [
+            `${summaryParts.join(' · ')}을 지웁니다 (${totalDays.join(', ')}일).`,
+            '삭제한 날짜는 제외일로 묶이지 않고 빈 날짜가 됩니다. 포털에 등록된 기록은 삭제하지 않습니다.',
+            ...(preservedOutsideCount ? [`범위 밖의 같은 요일 예정 일정 ${preservedOutsideCount}일은 개별 일정으로 유지합니다.`] : [])
+        ],
+        confirmLabel: `${totalDays.length}일 삭제`, destructive: true })) return;
     if (!verifyScheduleRevision(revision)) return;
-    for (const day of days) {
-        const entry = getEffectiveDay(day);
+    if (clearedWeekdays.size) {
+        for (let day = 1; day <= lastDay; day += 1) {
+            if (day >= lo && day <= hi) continue;
+            if (!clearedWeekdays.has(new Date(state.year, state.month - 1, day).getDay())) continue;
+            const entry = getEffectiveDay(day);
+            if (entry && !entry.excluded && !entry.specific && entry.recurring.length) {
+                state.schedule.specialDates[String(day)] = storedRanges(entry.recurring.map(({ start, end }) => ({ start, end })));
+            }
+        }
+        state.schedule.regularRules = state.schedule.regularRules.filter(rule => !clearedWeekdays.has(rule.day));
+    }
+    for (const day of totalDays) {
         delete state.schedule.specialDates[String(day)];
         state.schedule.vacationDates = state.schedule.vacationDates.filter(value => value !== day);
-        // A day covered by a weekday-repeat rule must be excluded to become empty.
-        if (entry.recurring.length) state.schedule.vacationDates.push(day);
         state.schedule.holidayWorkDates = (state.schedule.holidayWorkDates || []).filter(value => value !== day);
     }
-    state.schedule.vacationDates.sort((a, b) => a - b);
     setDirty();
     renderCalendar();
     $('#bulk-clear-dialog').close();
-    toast(`${days.length}일의 예정 일정을 지웠습니다. 저장하려면 '일정 저장'을 누르세요.`, 'success');
+    toast(`${totalDays.length}일의 예정 일정과 제외 표시를 지웠습니다. 저장하려면 '일정 저장'을 누르세요.`, 'success');
 }
 
 function renderRepeatRules() {
@@ -1616,13 +1663,17 @@ async function openRunDialog() {
         return;
     }
     const duration = formatDuration(preview.totalMinutes);
+    const sundayDays = [...new Set(preview.logs
+        .filter(log => new Date(state.year, state.month - 1, log.day).getDay() === 0)
+        .map(log => log.day))].sort((a, b) => a - b);
     $('#run-summary').innerHTML = `
         <div><span>대상 연월</span><strong>${state.year}. ${String(state.month).padStart(2, '0')}</strong></div>
         <div><span>예정 일정 · 기존 일자 제외 전</span><strong>${preview.count}일 · ${preview.entryCount}구간</strong></div>
         <div><span>예상 시수</span><strong>${duration.hours}시간 ${duration.minutes}분</strong></div>
         <div><span>근무 내용</span><strong>${escapeHtml(state.schedule.content || '미입력')}</strong></div>
         <div class="run-assignment"><span>장학 유형</span><strong>${escapeHtml(state.schedule.portalAssignment.scholarshipName || state.schedule.portalAssignment.scholarshipCode)}</strong></div>
-        <div class="run-assignment"><span>근무지</span><strong>${escapeHtml(state.schedule.portalAssignment.workDepartmentName || state.schedule.portalAssignment.workDepartmentCode)}</strong></div>`;
+        <div class="run-assignment"><span>근무지</span><strong>${escapeHtml(state.schedule.portalAssignment.workDepartmentName || state.schedule.portalAssignment.workDepartmentCode)}</strong></div>
+        ${sundayDays.length ? `<div class="run-sunday-warning"><span>일요일 포함 주의</span><strong>${sundayDays.map(day => `${day}일`).join(', ')} · 일요일 근무가 맞는지 확인하세요</strong></div>` : ''}`;
     $('#run-confirm-checkbox').checked = false;
     $('#confirm-run-button').disabled = true;
     $('#run-dialog').showModal();

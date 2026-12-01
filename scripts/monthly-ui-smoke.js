@@ -40,6 +40,16 @@ async function main() {
     page.on('pageerror', error => errors.push(error.message));
     page.on('dialog', async dialog => { nativeDialogs.push(dialog.type()); await dialog.dismiss(); });
     const click = selector => page.locator(selector).click();
+    const goToSeptember = async () => {
+        await page.waitForFunction(() => state.schedule && state.monthlyAutomation);
+        const target = await page.evaluate(() => (2026 - state.year) * 12 + (9 - state.month));
+        for (let i = 0; i < Math.abs(target); i++) {
+            const response = page.waitForResponse(res => res.url().includes('/api/schedules/') && res.request().method() === 'GET');
+            await click(target < 0 ? '#previous-month' : '#next-month');
+            await response;
+        }
+        await page.waitForFunction(() => state.schedule?.year === 2026 && state.schedule?.month === 9 && state.monthlyAutomation);
+    };
     const open = async () => { await click('#monthly-settings-button'); await page.waitForSelector('#monthly-dialog[open]'); };
     const confirm = async accept => {
         await page.waitForSelector('#action-confirm-dialog[open]');
@@ -65,10 +75,12 @@ async function main() {
         assert.equal(copied.specialDates[4].length, 2);
         assert.equal(copied.specialDates[31], undefined);
         assert.ok(copied.vacationDates.includes(7));
+        assert.equal(copied.vacationDates.includes(2), false);
         assert.equal(copied.content, '');
         assert.deepEqual(runtime.db.getRecurringRules(user.id, 2026, 10).regularRules, recurringBefore);
         assert.equal(calls.length, 0);
         await page.reload({ waitUntil: 'networkidle0' });
+        await goToSeptember();
         await page.waitForFunction(() => state.schedule?.specialDates[4] && state.monthlyAutomation);
         // Enter in a regular password field submits Save, not the header's Cancel button.
         await click('#portal-settings-button');
