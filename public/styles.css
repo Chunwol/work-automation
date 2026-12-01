@@ -533,7 +533,10 @@ body:has(dialog[open]) { overflow: hidden; }
 #repeat-form { display: flex; flex-direction: column; max-height: calc(var(--repeat-height) - 2 * var(--modal-padding) - 2px); }
 #repeat-form .modal-header, #repeat-form .modal-actions { position: static; flex-shrink: 0; }
 #repeat-form .modal-header { padding-bottom: 0; }
-#repeat-form .modal-actions { margin-top: 0; padding-bottom: 0; }
+#repeat-form .modal-actions { grid-template-columns: minmax(0, 1fr) auto auto; margin-top: 0; padding-bottom: 0; }
+#repeat-form .modal-actions > span { display: none; }
+#repeat-form .modal-actions .button-primary { grid-column: auto; }
+#repeat-form #repeat-reset-button { justify-self: start; width: auto; }
 #repeat-list { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; align-content: start; padding: 2px; }
 .repeat-row .range-toolbar { margin-bottom: 0; }
 :is(.repeat-row, #day-range-editor) .range-add { padding-inline: 10px; border-color: transparent; background: transparent; color: var(--blue); box-shadow: none; }
@@ -687,6 +690,11 @@ body:has(dialog[open]) { overflow: hidden; }
     .split-actions span { display: none; }
     .modal-actions .button { width: 100%; padding: 10px; font-size: .85rem; min-width: 0; }
     .split-actions .button-primary:last-child { grid-column: 1 / -1; }
+    #repeat-form .modal-actions { grid-template-columns: minmax(0, 1fr) auto auto; }
+    #repeat-form .modal-actions > span { display: none; }
+    #repeat-form .modal-actions .button { width: auto; }
+    #repeat-form .modal-actions .button-primary { grid-column: auto; }
+    #repeat-form #repeat-reset-button { justify-self: start; width: auto; }
     .repeat-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
     .repeat-day-field { grid-column: 1 / -1; }
     .admin-layout { grid-template-columns: 1fr; }
@@ -704,6 +712,11 @@ body:has(dialog[open]) { overflow: hidden; }
     #day-form .modal-actions .button { padding-inline: 6px; font-size: .75rem; white-space: nowrap; }
     #day-form .modal-actions .button-primary { grid-column: auto; }
     #day-form #remove-day-button { justify-self: start; width: auto; border-color: transparent; background: transparent; }
+    #repeat-form .modal-actions { grid-template-columns: auto 56px minmax(0, 1fr); gap: 6px; }
+    #repeat-form .modal-actions > span { display: none; }
+    #repeat-form .modal-actions .button { width: 100%; padding-inline: 6px; font-size: .75rem; white-space: nowrap; }
+    #repeat-form .modal-actions .button-primary { grid-column: auto; }
+    #repeat-form #repeat-reset-button { justify-self: start; width: auto; min-width: 52px; border-color: transparent; background: transparent; }
 }
 
 @media (max-width: 400px) {

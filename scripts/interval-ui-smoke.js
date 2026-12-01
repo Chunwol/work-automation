@@ -343,9 +343,48 @@ async function main() {
         const schedule = runtime.db.getSchedule(user.id, date.getFullYear(), date.getMonth() + 1);
         assert.equal(schedule.specialDates[1], undefined);
         assert.equal(schedule.vacationDates.includes(1), false);
-        assert.equal(schedule.specialDates[2].length, 2);
+        assert.equal(schedule.specialDates[2], undefined);
         assert.equal(schedule.regularRules.length, 3);
         assert.equal(schedule.vacationDates.includes(3), true);
+        phase = 'repeat overwrite and reset button';
+        await click('#repeat-settings-button');
+        await click('#repeat-form button[type="submit"]');
+        await confirm();
+        await page.waitForSelector('#repeat-dialog:not([open])');
+        assert.deepEqual(await page.evaluate(() => state.schedule.vacationDates), []);
+        assert.deepEqual(await page.evaluate(() => state.schedule.specialDates), {});
+        assert.ok(await page.$('[data-day="3"].work-day:not(.excluded-day)'));
+        await click('#repeat-settings-button');
+        await click('#repeat-reset-button');
+        await page.waitForSelector('#action-confirm-dialog[open]');
+        await click('#action-confirm-cancel');
+        await page.waitForFunction(() => !document.querySelector('#action-confirm-dialog').open && pendingConfirmation === null);
+        assert.equal(await page.evaluate(() => state.schedule.regularRules.length), 3);
+        await click('#repeat-reset-button');
+        await confirm();
+        await page.waitForSelector('#repeat-dialog:not([open])');
+        assert.deepEqual(await page.evaluate(() => ({
+            regularRules: state.schedule.regularRules,
+            specialDates: state.schedule.specialDates,
+            vacationDates: state.schedule.vacationDates,
+            holidayWorkDates: state.schedule.holidayWorkDates
+        })), { regularRules: [], specialDates: {}, vacationDates: [], holidayWorkDates: [] });
+        assert.equal(await page.$$eval('#calendar .work-day', nodes => nodes.length), 0);
+        await save();
+        const resetSchedule = runtime.db.getSchedule(user.id, date.getFullYear(), date.getMonth() + 1);
+        assert.equal(resetSchedule.regularRules.length, 0);
+        assert.equal(Object.keys(resetSchedule.specialDates).length, 0);
+        assert.equal(resetSchedule.vacationDates.length, 0);
+        assert.equal(resetSchedule.holidayWorkDates.length, 0);
+        await click('#repeat-settings-button');
+        await click('[data-repeat-day="1"] input[type="checkbox"]');
+        assert.equal(await page.$eval('#repeat-selection-count', el => el.textContent), '1일 선택');
+        await click('#repeat-reset-button');
+        assert.equal(await page.$eval('#repeat-dialog', el => el.open), true);
+        assert.equal(await page.$eval('[data-repeat-day="1"] input[type="checkbox"]', el => el.checked), false);
+        assert.equal(await page.$eval('#repeat-selection-count', el => el.textContent), '요일 선택');
+        await click('#repeat-dialog .modal-close');
+        await page.waitForSelector('#repeat-dialog:not([open])');
         assert.deepEqual(errors, []);
         console.log(JSON.stringify({ ok: true, splitShifts: true, midnightEnd: true, overlapBlocked: true,
             replaceTimeWithoutClearing: true, shortTimeInput: true, enterSubmitsShortTime: true,
@@ -353,7 +392,7 @@ async function main() {
             dayLayoutWidths: dayWidths, dayDurationSummary: true, dayKeyboardViewport: true,
             realMouseDragCopiesAllRanges: true, manualDeleteRestoresEmptyDate: true, recurringDeleteExcludesOnlyDate: true,
             manualOverrideDeletionRestoresRecurring: true, recurringRestorationPersisted: true, equalTimeOverrideRestored: true,
-            savedAndReloaded: true, mobileWidths: [320, 390, 768, 1440], realPortalWrites: 0 }));
+            repeatOverwriteAndReset: true, savedAndReloaded: true, mobileWidths: [320, 390, 768, 1440], realPortalWrites: 0 }));
     } catch (error) {
         console.error(JSON.stringify({ phase, errors, openDialogs: await page.$$eval('dialog[open]', nodes => nodes.map(node => node.id)) }));
         await page.screenshot({ path: path.join(root, 'artifacts/intervals-failure.png'), fullPage: true });

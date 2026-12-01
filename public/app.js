@@ -1232,20 +1232,72 @@ async function applyRepeatRules() {
             rules.push(...validateRanges(readRangeEditor(row)).map(range => ({ day, week: ['일', '월', '화', '수', '목', '금', '토'][day], ...range })));
         } catch (error) { showError($('#repeat-error'), `${['일', '월', '화', '수', '목', '금', '토'][day]}요일: ${error.message}`); return false; }
     }
-    const preview = calculateClientPreview({ ...state.schedule, regularRules: rules });
+    const hasMonthOverrides = Object.keys(state.schedule.specialDates || {}).length > 0
+        || (state.schedule.vacationDates || []).length > 0
+        || (state.schedule.holidayWorkDates || []).length > 0;
+    const preview = calculateClientPreview({
+        ...state.schedule,
+        regularRules: rules,
+        specialDates: {},
+        vacationDates: [],
+        holidayWorkDates: []
+    });
     const duration = formatDuration(preview.totalMinutes);
     const ruleTimes = values => JSON.stringify(values.map(({ day, start, end }) => ({ day, start, end })).sort((a, b) => a.day - b.day || a.start.localeCompare(b.start)));
-    if (ruleTimes(rules) === ruleTimes(state.schedule.regularRules)) return true;
+    if (ruleTimes(rules) === ruleTimes(state.schedule.regularRules) && !hasMonthOverrides) return true;
     const revision = scheduleRevision();
-    if (!await confirmAction({ title: '요일 반복 일정을 적용할까요?',
+    if (!await confirmAction({
+        title: '요일 반복 일정으로 덮어쓸까요?',
         message: `${state.year}년 ${state.month}월 · ${preview.count}일 · ${duration.hours}시간 ${duration.minutes}분`,
-        details: ['이 월부터 다음 변경 전까지 계속 반복합니다. 날짜별 설정과 제외일은 유지하며 포털에는 등록하지 않습니다.',
-            ...(state.calendar.error ? ['공휴일 조회에 실패했습니다. 제외일을 직접 확인해주세요.'] : [])], confirmLabel: '반복 일정 적용' })) return false;
+        details: [
+            '이 월의 기존 수동 일정·제외일·공휴일 근무 설정을 지우고 선택한 요일 반복 규칙으로 덮어씁니다.',
+            '이 월부터 다음 변경 전까지 계속 반복하며 포털 기록은 변경하지 않습니다.',
+            ...(state.calendar.error ? ['공휴일 조회에 실패했습니다. 제외일을 직접 확인해주세요.'] : [])
+        ],
+        confirmLabel: '반복 규칙 덮어쓰기'
+    })) return false;
     if (!verifyScheduleRevision(revision)) return false;
     state.schedule.regularRules = rules;
+    state.schedule.specialDates = {};
+    state.schedule.vacationDates = [];
+    state.schedule.holidayWorkDates = [];
     setDirty();
     renderCalendar();
     return true;
+}
+
+async function resetRepeatRules() {
+    showError($('#repeat-error'), '');
+    const hasScheduleState = (state.schedule.regularRules || []).length > 0
+        || Object.keys(state.schedule.specialDates || {}).length > 0
+        || (state.schedule.vacationDates || []).length > 0
+        || (state.schedule.holidayWorkDates || []).length > 0;
+    if (!hasScheduleState) {
+        renderRepeatRules();
+        toast('선택한 요일 반복 입력을 초기화했습니다.');
+        return;
+    }
+    const revision = scheduleRevision();
+    if (!await confirmAction({
+        title: '요일 반복 설정을 초기화할까요?',
+        message: `${state.year}년 ${state.month}월 예정 일정을 비웁니다.`,
+        details: [
+            '모든 요일 반복 규칙을 해제하고 이 달의 수동 일정·제외일·공휴일 근무 설정을 모두 비웁니다.',
+            '포털에 등록된 기록은 삭제하지 않습니다.'
+        ],
+        confirmLabel: '초기화',
+        destructive: true
+    })) return;
+    if (!verifyScheduleRevision(revision)) return;
+    state.schedule.regularRules = [];
+    state.schedule.specialDates = {};
+    state.schedule.vacationDates = [];
+    state.schedule.holidayWorkDates = [];
+    setDirty();
+    renderCalendar();
+    renderRepeatRules();
+    $('#repeat-dialog').close();
+    toast("요일 반복 설정과 이 달 예정 일정을 초기화했습니다. 저장하려면 '일정 저장'을 누르세요.", 'success');
 }
 
 async function saveSchedule({ quiet = false } = {}) {
@@ -1994,6 +2046,7 @@ function bindEvents() {
         if (event.submitter?.value === 'cancel') return $('#repeat-dialog').close();
         if (await applyRepeatRules()) $('#repeat-dialog').close();
     });
+    $('#repeat-reset-button').addEventListener('click', resetRepeatRules);
 
     $('#portal-settings-button').addEventListener('click', () => {
         $('#portal-form').reset();

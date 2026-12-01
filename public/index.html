@@ -276,6 +276,7 @@
                 <summary>요일 반복·공휴일</summary>
                 <ul>
                     <li>요일 반복은 설정한 월부터 직접 바꾸기 전까지 계속 이어집니다. 나중 월에서 바꾸면 그 월부터 새 규칙을 사용하며, 이전 월과 다른 사용자의 일정은 유지합니다. 이미 따로 설정한 미래 월의 반복 규칙도 유지합니다.</li>
+                    <li>요일 반복을 적용하면 현재 월의 기존 수동 일정·제외일·공휴일 근무 설정을 지우고 선택한 반복 규칙으로 덮어씁니다(포털 기록은 유지). <strong>초기화</strong>를 누르면 요일 반복 규칙과 현재 월 예정 일정을 모두 비울 수 있습니다.</li>
                     <li>날짜별 수동 일정·제외일·근무내용·배정은 월별 설정입니다. 월을 이동할 때 편집 중인 일정은 앱에 자동 저장하며, 포털에는 등록하지 않습니다. 근무내용은 비워두어도 됩니다.</li>
                     <li>반복 설정도 요일마다 여러 근무 구간을 추가할 수 있습니다. 날짜별 수동 설정은 그날의 반복 구간 전체를 대신하고, 근무 제외는 그날의 모든 구간을 제외합니다.</li>
                     <li>공휴일은 빨갛게 표시하고 기본적으로 제외합니다. 실제로 일했다면 날짜 상세창에서 <strong>공휴일 근무</strong>를 선택하세요.</li>
@@ -399,7 +400,9 @@
             <p id="repeat-selection-count" class="repeat-selection-count" role="status">요일 선택</p>
             <div id="repeat-list" class="repeat-list"></div>
             <p id="repeat-error" class="form-error" role="alert" hidden></p>
-            <div class="modal-actions">
+            <div class="modal-actions split-actions">
+                <button id="repeat-reset-button" class="button button-danger-quiet" type="button">초기화</button>
+                <span></span>
                 <button class="button button-quiet" value="cancel">취소</button>
                 <button class="button button-primary" type="submit" value="default">반복 규칙 적용</button>
             </div>
