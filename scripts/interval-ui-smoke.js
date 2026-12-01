@@ -98,6 +98,7 @@ async function main() {
         await click('#day-excluded');
         assert.equal(await page.$eval('#day-duration', el => el.textContent), '3구간 · 총 8시간');
         assert.equal(await page.$$eval('#day-range-editor input', inputs => inputs.every(input => input.type === 'text' && input.inputMode === 'numeric')), true);
+        await page.$eval('#day-dialog', async el => { await Promise.all(el.getAnimations().map(animation => animation.finished)); });
         const dayWidths = [320, 390, 560, 600, 768, 1440];
         for (const width of dayWidths) {
             await page.setViewport({ width, height: 900 });
