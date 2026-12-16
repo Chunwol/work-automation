@@ -22,6 +22,7 @@ const { PortalHttpClient } = require('./automation/portal-http-client');
 const { PortalRequestGate } = require('./automation/request-gate');
 const { MonthlyScheduler, validateMonthlySettings } = require('./lib/monthly-scheduler');
 const { PortalSessionPool } = require('./automation/session-pool');
+const { createKosafProxy } = require('./lib/kosaf-proxy');
 
 const SESSION_COOKIE = 'worklog_session';
 
@@ -193,6 +194,8 @@ function createApp(config, overrides = {}) {
         },
         crossOriginEmbedderPolicy: false
     }));
+    app.get('/kosaf', (req, res) => res.redirect(308, '/kosaf/'));
+    app.use('/kosaf', createKosafProxy(config.kosafMonitorUrl));
     app.use(express.json({ limit: '256kb' }));
 
     app.use('/api', (req, res, next) => {
