@@ -342,3 +342,32 @@ test('portal mutations require CSRF, explicit confirmation and own credentials, 
     const response = await agent.get('/api/portal-records/2026/8');
     assert.deepEqual(response.body.snapshot.records, []);
 });
+
+test('imports the KOSAF weekly schedule from the shared database as regular rules', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kosaf-import-'));
+    const databasePath = path.join(dir, 'worklog.db');
+    const runtime = createApp({ ...testConfig(), databasePath });
+    t.after(() => { runtime.db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+    const agent = request.agent(runtime.app);
+    const signup = await agent.post('/api/signup')
+        .send({ username: 'kosafer', displayName: 'K', password: 'password-123456', passwordConfirmation: 'password-123456' });
+    const csrf = signup.body.csrfToken;
+    const missing = await agent.post('/api/kosaf/import-schedule').set('x-csrf-token', csrf).send({ year: 2026, month: 12 });
+    assert.equal(missing.status, 404, 'nothing to import before the monitor has read KOSAF');
+
+    const Database = require('better-sqlite3');
+    const shared = new Database(databasePath);
+    shared.exec(`CREATE TABLE kosaf_snapshots (user_id INTEGER PRIMARY KEY, checked_at INTEGER NOT NULL,
+        attendance_json TEXT NOT NULL, schedule_json TEXT NOT NULL)`);
+    shared.prepare('INSERT INTO kosaf_snapshots VALUES (?, ?, ?, ?)').run(signup.body.user.id, 1765000000, '[]',
+        JSON.stringify([{ weekday: 0, start: '09:00', end: '13:00' }, { weekday: 6, start: '10:00', end: '12:00' }]));
+    shared.close();
+
+    assert.equal((await agent.post('/api/kosaf/import-schedule').send({ year: 2026, month: 12 })).status, 403, 'csrf is required');
+    const imported = await agent.post('/api/kosaf/import-schedule').set('x-csrf-token', csrf).send({ year: 2026, month: 12 });
+    assert.equal(imported.status, 200, JSON.stringify(imported.body));
+    assert.equal(imported.body.rules, 2);
+    const rulesByDay = Object.fromEntries(imported.body.schedule.regularRules.map(rule => [rule.day, rule.start]));
+    assert.equal(rulesByDay[1], '0900', 'KOSAF Monday maps to worklog day 1');
+    assert.equal(rulesByDay[0], '1000', 'KOSAF Sunday maps to worklog day 0');
+});

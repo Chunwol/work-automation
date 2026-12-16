@@ -353,6 +353,16 @@ function createDatabase(databasePath) {
         };
     }
 
+    function getKosafSchedule(userId) {
+        try {
+            const row = db.prepare('SELECT schedule_json, checked_at FROM kosaf_snapshots WHERE user_id = ?').get(userId);
+            return row ? { rules: parseJson(row.schedule_json, []), checkedAt: row.checked_at } : null;
+        } catch (error) {
+            if (/no such table/i.test(error.message)) return null;
+            throw error;
+        }
+    }
+
     function getSchedule(userId, year, month) {
         const schedule = toSchedule(statements.getSchedule.get(userId, year, month));
         return schedule ? { ...schedule, ...getRecurringRules(userId, year, month) } : null;
@@ -492,6 +502,7 @@ function createDatabase(databasePath) {
         listDueApprovalRetries: now => statements.dueApprovalRetries.all(now),
         listDueMonthlyAutomations: now => statements.dueMonthlyAutomations.all(now).map(row => monthlySettings(row)),
         getSchedule,
+        getKosafSchedule,
         getRecurringRules,
         // The most recent non-empty work content at or before the given month, for prefilling a new month.
         getLatestContent: (userId, year, month) => statements.latestContent.get(userId, year * 100 + month)?.content || '',

@@ -672,6 +672,40 @@ function createApp(config, overrides = {}) {
         res.json({ schedule, preview, calendar });
     });
 
+    // Imports the weekly schedule read from KOSAF (shared DB, kosaf_snapshots) as this month's regular rules.
+    app.post('/api/kosaf/import-schedule', requireAuth, requireCsrf, async (req, res) => {
+        const year = Number(req.body?.year);
+        const month = Number(req.body?.month);
+        if (!Number.isInteger(year) || !Number.isInteger(month)) return res.status(400).json({ error: '연월이 올바르지 않습니다.' });
+        const userId = req.auth.user.id;
+        const kosaf = db.getKosafSchedule(userId);
+        if (!kosaf || !kosaf.rules.length) {
+            return res.status(404).json({ error: '장학재단 업무스케줄이 아직 조회되지 않았습니다. 알림 화면에서 먼저 조회해주세요.' });
+        }
+        // KOSAF weekday 0 = Monday; the worklog uses 0 = Sunday.
+        const regularRules = kosaf.rules
+            .filter(rule => Number.isInteger(rule?.weekday) && rule.weekday >= 0 && rule.weekday <= 6)
+            .map(rule => ({ day: (rule.weekday + 1) % 7, start: rule.start, end: rule.end }));
+        const current = db.getSchedule(userId, year, month);
+        const base = current || {
+            content: db.getLatestContent(userId, year, month), portalAssignment: null,
+            ...db.getRecurringRules(userId, year, month),
+            specialDates: {}, vacationDates: [], extraHolidayDates: [], holidayWorkDates: [], cleanupUnexpectedRows: false
+        };
+        const validated = validateSchedulePayload({ ...base, year, month, regularRules }, year, month);
+        if (!validated.ok) return res.status(400).json({ error: validated.errors[0], errors: validated.errors });
+        const calendar = await calendarProvider(validated.value.year, validated.value.month);
+        validated.value.holidayDates = calendar.error ? base.holidayDates || [] : calendar.holidays.map(holiday => holiday.day);
+        try {
+            const saved = db.saveSchedule(userId, validated.value, base.recurringRuleRevision);
+            db.addAudit(userId, 'kosaf_schedule_imported', { year, month, rules: regularRules.length }, req.ip);
+            res.json({ ok: true, year, month, rules: regularRules.length, checkedAt: kosaf.checkedAt, schedule: saved });
+        } catch (error) {
+            if (error.code === 'RECURRING_RULE_CONFLICT') return res.status(409).json({ error: error.message });
+            throw error;
+        }
+    });
+
     app.post('/api/jobs', requireAuth, requireCsrf, (req, res) => {
         const type = req.body?.type === 'query' ? 'query' : req.body?.type === 'submit' ? 'submit' : null;
         const year = Number(req.body?.year);
