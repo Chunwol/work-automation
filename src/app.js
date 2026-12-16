@@ -194,7 +194,7 @@ function createApp(config, overrides = {}) {
         },
         crossOriginEmbedderPolicy: false
     }));
-    app.get('/kosaf', (req, res) => res.redirect(308, '/kosaf/'));
+    app.get(/^\/kosaf$/, (req, res) => res.redirect(308, '/kosaf/'));
     app.use('/kosaf', createKosafProxy(config.kosafMonitorUrl));
     app.use(express.json({ limit: '256kb' }));
 
