@@ -11,39 +11,14 @@
     <script src="/app.js" defer></script>
 </head>
 <body>
-    <div class="ambient ambient-one" aria-hidden="true"></div>
-    <div class="ambient ambient-two" aria-hidden="true"></div>
-
     <main id="auth-view" class="auth-layout" hidden>
-        <section class="auth-story" aria-label="서비스 소개">
-            <div class="brand brand-light">
-                <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span>근로기록실</span>
-            </div>
-            <div class="story-copy">
-                <p class="eyebrow">WORK LOG STUDIO</p>
-                <h1>근로일지는<br>정확하게, <em>가볍게.</em></h1>
-                <p>한 달의 근무시간을 달력에 정리하고, 포털 조회부터 입력 후 검증까지 한곳에서 처리합니다.</p>
-            </div>
-            <div class="story-calendar" aria-hidden="true">
-                <div class="story-calendar-top"><span>MY SCHEDULE</span><span>+</span></div>
-                <div class="story-calendar-week"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
-                <div class="story-calendar-grid"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-            </div>
-            <div class="story-note">
-                <span>01</span>
-                <p>계정마다 일정과 포털 정보가 분리되어 안전하게 관리됩니다.</p>
-            </div>
-        </section>
-
-        <section class="auth-panel">
-            <div class="mobile-brand brand">
+        <section class="auth-panel" aria-labelledby="auth-title">
+            <div class="auth-brand brand">
                 <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
                 <span>근로기록실</span>
             </div>
             <div class="auth-card">
-                <p id="auth-kicker" class="eyebrow">WELCOME BACK</p>
-                <h2 id="auth-title">다시 만나 반가워요.</h2>
+                <h1 id="auth-title">다시 만나 반가워요.</h1>
                 <p id="auth-description" class="muted">내 계정으로 로그인하거나 새로 가입하세요.</p>
                 <div class="auth-tabs" aria-label="로그인 또는 회원가입">
                     <button id="login-tab" type="button" aria-pressed="true">로그인</button>
@@ -85,6 +60,7 @@
                 <button id="recover-open" type="button" class="text-button recover-link" hidden>아이디·비밀번호를 잊으셨나요? 포털로 찾기</button>
                 <button id="admin-setup-button" type="button" class="text-button admin-setup-link" hidden>서버 관리자 초기 설정</button>
             </div>
+            <p class="auth-footnote">계정마다 근무 일정과 학교 포털 정보가 분리되어 관리됩니다.</p>
         </section>
     </main>
 
@@ -97,7 +73,6 @@
             <div class="topbar-actions">
                 <a class="icon-text-button" id="kosaf-link" href="/kosaf/">장학재단 알림</a>
                 <button id="help-button" class="help-button" type="button" aria-haspopup="dialog" aria-controls="help-dialog">도움말</button>
-                <span id="security-chip" class="chip chip-secure">암호화 보관</span>
                 <button id="admin-button" class="icon-text-button" type="button" hidden>사용자 관리</button>
                 <button id="user-menu-button" class="user-button" type="button" aria-haspopup="menu">
                     <span id="user-avatar" class="avatar">관</span>
@@ -115,7 +90,6 @@
         <main class="workspace">
             <section class="page-heading reveal">
                 <div>
-                    <p class="eyebrow">MY WORKSPACE</p>
                     <h1><span id="heading-name">사용자</span>님의 근로 기록</h1>
                 </div>
                 <div class="month-switcher" aria-label="조회 월 변경">
@@ -145,19 +119,30 @@
                     <strong id="automation-state" class="metric-status">준비</strong>
                     <p id="automation-note">실행 대기 중</p>
                 </article>
+                <div id="hours-progress" class="hours-progress" aria-label="예정 대비 포털 확인 근로시간">
+                    <div class="hours-progress-head">
+                        <span class="hours-progress-title">포털 반영 진행률</span>
+                        <span id="hours-progress-label" class="hours-progress-label">포털 미조회 · 예정 0시간</span>
+                    </div>
+                    <div id="hours-progress-track" class="hours-progress-track" role="progressbar" aria-labelledby="hours-progress-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                        <div id="hours-progress-fill" class="hours-progress-fill"></div>
+                    </div>
+                </div>
             </section>
 
             <div class="content-grid reveal delay-2">
                 <section class="panel calendar-panel">
                     <div class="panel-header">
-                        <div>
-                            <p class="panel-kicker">SCHEDULE</p>
-                            <div class="calendar-title-row"><h2>월간 일정</h2><span id="save-state" class="save-state">저장된 변경 없음</span></div>
+                        <div class="calendar-title-row">
+                            <h2>월간 일정</h2>
+                            <span id="save-state" class="save-state">저장된 변경 없음</span>
                         </div>
                         <div class="panel-actions">
-                            <button id="previous-month-button" class="button button-quiet" type="button">이전 달 가져오기</button>
-                            <button id="repeat-settings-button" class="button button-quiet" type="button">요일 반복 설정</button>
-                            <button id="bulk-clear-button" class="button button-quiet" type="button">여러 날 삭제</button>
+                            <div class="panel-toolbar" role="group" aria-label="일정 도구">
+                                <button id="previous-month-button" class="toolbar-action" type="button">이전 달 가져오기</button>
+                                <button id="repeat-settings-button" class="toolbar-action" type="button">요일 반복 설정</button>
+                                <button id="bulk-clear-button" class="toolbar-action toolbar-action-danger" type="button">여러 날 삭제</button>
+                            </div>
                             <button id="save-schedule-button" class="button button-primary" type="button">일정 저장</button>
                         </div>
                     </div>
@@ -196,11 +181,8 @@
                 <aside class="side-stack">
                     <section class="panel run-panel">
                         <div class="panel-header compact">
-                            <div>
-                                <p class="panel-kicker">PORTAL RUNNER</p>
-                                <h2>포털 자동화</h2>
-                            </div>
-                            <span class="live-dot"><i></i>대기</span>
+                            <h2>포털 자동화</h2>
+                            <span class="live-dot" role="status">대기</span>
                         </div>
                         <div class="run-actions">
                             <button id="query-button" class="button button-quiet" type="button">기록만 조회</button>
@@ -214,10 +196,7 @@
 
                     <section class="panel activity-panel">
                         <div class="panel-header compact">
-                            <div>
-                                <p class="panel-kicker">ACTIVITY</p>
-                                <h2>최근 작업</h2>
-                            </div>
+                            <h2>최근 작업</h2>
                             <button id="refresh-jobs-button" class="text-button" type="button">새로고침</button>
                         </div>
                         <div id="job-list" class="job-list">
@@ -248,7 +227,7 @@
 
     <dialog id="help-dialog" class="modal help-dialog" aria-labelledby="help-title">
         <div class="modal-header">
-            <div><p class="panel-kicker">GUIDE</p><h2 id="help-title">도움말</h2></div>
+            <h2 id="help-title">도움말</h2>
             <button class="modal-close" type="button" data-close-dialog="help-dialog" aria-label="도움말 닫기" autofocus>×</button>
         </div>
         <div class="help-sections">
@@ -332,7 +311,7 @@
     <dialog id="day-dialog" class="modal day-modal">
         <form id="day-form" method="dialog">
             <div class="modal-header">
-                <div><p class="panel-kicker">WORK DAY</p><h2 id="day-dialog-title">6월 1일 월요일</h2></div>
+                <h2 id="day-dialog-title">6월 1일 월요일</h2>
                 <button class="modal-close" value="cancel" aria-label="닫기">×</button>
             </div>
             <div id="day-dialog-body">
@@ -360,7 +339,7 @@
 
     <dialog id="portal-record-dialog" class="modal medium-modal">
         <form id="portal-record-form" method="dialog">
-            <div class="modal-header"><div><p class="panel-kicker">PORTAL RECORD</p><h2 id="portal-record-title">포털 일지 수정</h2></div><button class="modal-close" value="cancel" aria-label="닫기">×</button></div>
+            <div class="modal-header"><h2 id="portal-record-title">포털 일지 수정</h2><button class="modal-close" value="cancel" aria-label="닫기">×</button></div>
             <div id="portal-record-summary" class="day-portal-record"></div>
             <div id="portal-record-edit-fields">
                 <div class="time-row">
@@ -379,7 +358,7 @@
 
     <dialog id="bulk-clear-dialog" class="modal small-modal">
         <form id="bulk-clear-form" method="dialog">
-            <div class="modal-header"><div><p class="panel-kicker">CLEAR RANGE</p><h2>여러 날 예정 일정 삭제</h2></div><button class="modal-close" value="cancel" aria-label="닫기">×</button></div>
+            <div class="modal-header"><h2>여러 날 예정 일정 삭제</h2><button class="modal-close" value="cancel" aria-label="닫기">×</button></div>
             <p class="muted recover-intro">시작일부터 종료일까지 예정 일정(수동·요일 반복)과 제외일 표시를 한 번에 지웁니다. 포털에 등록된 기록은 지우지 않습니다.</p>
             <div class="bulk-clear-range">
                 <label class="field"><span>시작일</span><input id="bulk-clear-from" type="number" min="1" max="31" inputmode="numeric" required></label>
@@ -395,7 +374,7 @@
     <dialog id="repeat-dialog" class="modal medium-modal">
         <form id="repeat-form" method="dialog">
             <div class="modal-header">
-                <div><p class="panel-kicker">WEEKLY RULE</p><h2>요일 반복 설정</h2></div>
+                <h2>요일 반복 설정</h2>
                 <button class="modal-close" value="cancel" aria-label="닫기">×</button>
             </div>
             <p id="repeat-selection-count" class="repeat-selection-count" role="status">요일 선택</p>
@@ -413,7 +392,7 @@
     <dialog id="monthly-dialog" class="modal medium-modal" aria-labelledby="monthly-title">
         <form id="monthly-form" method="dialog">
             <div class="modal-header">
-                <div><p class="panel-kicker">MONTHLY RUN</p><h2 id="monthly-title">매월 자동 실행</h2></div>
+                <h2 id="monthly-title">매월 자동 실행</h2>
                 <button class="modal-close" value="cancel" aria-label="닫기">×</button>
             </div>
             <label class="check-field switch-field"><input id="monthly-enabled" type="checkbox"><span>예약 사용</span></label>
@@ -437,7 +416,7 @@
     <dialog id="portal-dialog" class="modal medium-modal">
         <form id="portal-form" method="dialog" autocomplete="off">
             <div class="modal-header">
-                <div><p class="panel-kicker">PORTAL ACCOUNT</p><h2>학교 포털 계정</h2></div>
+                <h2>학교 포털 계정</h2>
                 <button class="modal-close" value="cancel" aria-label="닫기">×</button>
             </div>
             <label class="field"><span>포털 아이디</span><input id="portal-id" autocomplete="off" maxlength="80" required></label>
@@ -455,7 +434,7 @@
     <dialog id="assignment-dialog" class="modal medium-modal">
         <form id="assignment-form" method="dialog">
             <div class="modal-header">
-                <div><p class="panel-kicker">APPROVED ASSIGNMENT</p><h2>근로 배정 선택</h2></div>
+                <h2>근로 배정 선택</h2>
                 <button class="modal-close" value="cancel" aria-label="닫기">×</button>
             </div>
             <div id="assignment-list" class="assignment-list"></div>
@@ -470,7 +449,7 @@
     <dialog id="run-dialog" class="modal medium-modal">
         <form id="run-confirm-form" method="dialog">
             <div class="modal-header">
-                <div><p class="panel-kicker">FINAL CHECK</p><h2>포털 자동 입력을 시작할까요?</h2></div>
+                <h2>포털 자동 입력을 시작할까요?</h2>
                 <button class="modal-close" value="cancel" aria-label="닫기">×</button>
             </div>
             <div id="run-summary" class="run-summary"></div>
@@ -485,7 +464,7 @@
 
     <dialog id="password-dialog" class="modal small-modal">
         <form id="password-form" method="dialog">
-            <div class="modal-header"><div><p class="panel-kicker">SECURITY</p><h2>앱 비밀번호 변경</h2></div><button class="modal-close" value="cancel" aria-label="닫기">×</button></div>
+            <div class="modal-header"><h2>앱 비밀번호 변경</h2><button class="modal-close" value="cancel" aria-label="닫기">×</button></div>
             <label class="field"><span>현재 비밀번호</span><input id="current-password" type="password" autocomplete="current-password" required></label>
             <label class="field"><span>새 비밀번호</span><input id="new-password" type="password" autocomplete="new-password" minlength="10" required></label>
             <p id="password-error" class="form-error" hidden></p>
@@ -495,7 +474,7 @@
 
     <dialog id="recover-dialog" class="modal small-modal">
         <form id="recover-form" method="dialog">
-            <div class="modal-header"><div><p class="panel-kicker">ACCOUNT RECOVERY</p><h2>포털로 계정 찾기</h2></div><button class="modal-close" value="cancel" aria-label="닫기">×</button></div>
+            <div class="modal-header"><h2>포털로 계정 찾기</h2><button class="modal-close" value="cancel" aria-label="닫기">×</button></div>
             <p class="muted recover-intro">앱 아이디·비밀번호를 잊었어도 학교 포털 아이디·비밀번호로 계정을 찾고 새 비밀번호를 정할 수 있습니다.</p>
             <label class="field"><span>포털 아이디</span><input id="recover-portal-id" autocomplete="off" maxlength="80" required></label>
             <label class="field"><span>포털 비밀번호</span><input id="recover-portal-password" type="password" autocomplete="off" maxlength="200" required></label>
@@ -509,7 +488,7 @@
     </dialog>
 
     <dialog id="admin-dialog" class="modal large-modal">
-        <div class="modal-header"><div><p class="panel-kicker">ADMINISTRATION</p><h2>사용자 관리</h2></div><button class="modal-close" type="button" data-close-dialog="admin-dialog" aria-label="닫기">×</button></div>
+        <div class="modal-header"><h2>사용자 관리</h2><button class="modal-close" type="button" data-close-dialog="admin-dialog" aria-label="닫기">×</button></div>
         <div class="admin-layout">
             <form id="create-user-form" class="create-user-card">
                 <h3>새 사용자 추가</h3>

@@ -274,7 +274,6 @@ function showAuthView(setupRequired, setupTokenRequired = false, mode = 'login')
     $('#admin-setup-button').hidden = !setupRequired || isSetup;
     $('#login-tab').setAttribute('aria-pressed', String(state.authMode === 'login'));
     $('#signup-tab').setAttribute('aria-pressed', String(isSignup));
-    $('#auth-kicker').textContent = isSetup ? 'FIRST SETUP' : isSignup ? 'YOUR OWN WORKSPACE' : 'WELCOME BACK';
     $('#auth-title').textContent = isSetup ? '첫 관리자 계정을 만들어요.' : isSignup ? '나만의 근로기록실.' : '다시 만나 반가워요.';
     $('#auth-description').textContent = isSetup
         ? '이 계정으로 다른 사용자를 추가하고 관리할 수 있습니다.'
@@ -511,6 +510,43 @@ function formatDuration(minutes) {
     return { hours: Math.floor(minutes / 60), minutes: minutes % 60 };
 }
 
+function formatHoursMinutes(minutes) {
+    const duration = formatDuration(minutes);
+    if (!duration.minutes) return `${duration.hours}시간`;
+    return `${duration.hours}시간 ${duration.minutes}분`;
+}
+
+function renderHoursProgress() {
+    const label = $('#hours-progress-label');
+    const track = $('#hours-progress-track');
+    const fill = $('#hours-progress-fill');
+    if (!label || !track || !fill) return;
+    const scheduledMinutes = state.preview ? state.preview.totalMinutes : calculateClientPreview().totalMinutes;
+    const snapshot = state.portalSnapshot;
+    if (!snapshot) {
+        label.textContent = `포털 미조회 · 예정 ${formatHoursMinutes(scheduledMinutes)}`;
+        fill.style.width = '0%';
+        track.setAttribute('aria-valuenow', '0');
+        return;
+    }
+    const portalMinutes = snapshot.records.reduce(
+        (sum, record) => sum + Math.max(0, (timeToMinutes(record.end) || 0) - (timeToMinutes(record.start) || 0)),
+        0
+    );
+    if (scheduledMinutes > 0) {
+        const rawPct = Math.round((portalMinutes / scheduledMinutes) * 100);
+        const clampedPct = Math.max(0, Math.min(100, rawPct));
+        label.textContent = `포털 확인 ${formatHoursMinutes(portalMinutes)} / 예정 ${formatHoursMinutes(scheduledMinutes)} (${rawPct}%)`;
+        fill.style.width = `${clampedPct}%`;
+        track.setAttribute('aria-valuenow', String(clampedPct));
+        return;
+    }
+    const pct = portalMinutes > 0 ? 100 : 0;
+    label.textContent = `포털 확인 ${formatHoursMinutes(portalMinutes)} / 예정 0시간`;
+    fill.style.width = `${pct}%`;
+    track.setAttribute('aria-valuenow', String(pct));
+}
+
 function renderSummary() {
     const preview = calculateClientPreview();
     const duration = formatDuration(preview.totalMinutes);
@@ -519,6 +555,7 @@ function renderSummary() {
     $('#total-minutes-note').hidden = !duration.minutes;
     $('#work-days').innerHTML = `${preview.count}<small>일</small>`;
     state.preview = preview;
+    renderHoursProgress();
 }
 
 function renderCalendar() {
@@ -542,7 +579,7 @@ function renderCalendar() {
         const holiday = state.calendar.holidays.find((item) => item.day === day);
         const isHoliday = (state.schedule?.holidayDates || []).includes(day);
         const holidayWorked = (state.schedule?.holidayWorkDates || []).includes(day);
-        // Any day that shows a work time can be copied — from a manual entry or a weekday-repeat rule.
+        // Any day that shows a work time can be copied (manual entry or weekday-repeat rule).
         const canCopy = Boolean(entry && !entry.excluded && minutes > 0);
         if (weekday === 0 || (isHoliday && !holidayWorked)) classes.push('red-day');
         if (weekday === 6) classes.push('saturday');
@@ -579,7 +616,7 @@ function renderCalendar() {
 function manualCopySource(day) {
     if (state.schedule?.year !== state.year || state.schedule?.month !== state.month) return null;
     const entry = getEffectiveDay(day);
-    // Copy from any day that has a work time — a manual entry or a weekday-repeat rule.
+    // Copy from any day that has a work time (manual entry or weekday-repeat rule).
     if (!entry?.value || entry.excluded) return null;
     return { year: state.year, month: state.month, userId: state.user?.id, day,
         ranges: entry.ranges.map(({ start, end }) => ({ start, end })) };
@@ -735,6 +772,7 @@ function renderPortalCalendarSummary() {
         && ['queued', 'running'].includes(job.status));
     if (!snapshot) {
         element.innerHTML = `<strong>${state.portalSnapshotError ? '포털 기록 불러오기 실패' : refreshing ? '포털 기록 조회 중' : '포털 기록 미조회'}</strong>${state.portalSnapshotError ? `<small>${escapeHtml(state.portalSnapshotError)}</small>` : ''}`;
+        renderHoursProgress();
         return;
     }
     const minutes = snapshot.records.reduce((sum, record) => sum + Math.max(0, (timeToMinutes(record.end) || 0) - (timeToMinutes(record.start) || 0)), 0);
@@ -742,6 +780,7 @@ function renderPortalCalendarSummary() {
     const days = new Set(snapshot.records.map((record) => record.date)).size;
     const updated = new Date(snapshot.queriedAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     element.innerHTML = `<strong>포털 기록 ${snapshot.records.length}건 · ${days}일 · ${duration.hours}시간${duration.minutes ? ` ${duration.minutes}분` : ''}</strong><small>${escapeHtml(updated)} 조회${refreshing ? ' · 갱신 중, 이전 기록' : state.portalSnapshotError ? ' · 갱신 실패, 이전 기록' : ''}</small>`;
+    renderHoursProgress();
 }
 
 function renderDayPortalRecords(day) {
@@ -1498,15 +1537,19 @@ function updateAutomationStatus(job) {
     if (!job) {
         $('#automation-state').textContent = '준비';
         $('#automation-note').textContent = '실행 대기 중';
-        live.classList.remove('running');
-        live.innerHTML = '<i></i>대기';
+        if (live) {
+            live.classList.remove('running');
+            live.textContent = '대기';
+        }
         return;
     }
     $('#automation-state').textContent = statusLabel(job.status);
     $('#automation-note').textContent = job.status === 'running' ? (job.logs?.at(-1)?.message || `${job.progress}% 진행 중`) : jobTitle(job);
     const running = ['queued', 'running'].includes(job.status);
-    live.classList.toggle('running', running);
-    live.innerHTML = `<i></i>${running ? '작동 중' : statusLabel(job.status)}`;
+    if (live) {
+        live.classList.toggle('running', running);
+        live.textContent = running ? '작동 중' : statusLabel(job.status);
+    }
 }
 
 async function loadJobs() {
